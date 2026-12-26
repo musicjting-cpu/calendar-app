@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>後台管理 - 聖誕故事屋</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="stylesheet" href="css/style.css">
+<style>
+  .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+  .topbar .user { font-size: 14px; color: var(--muted); }
+  .topbar .logout { background: none; border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px; cursor: pointer; color: var(--text); font-size: 14px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+  .tab { flex: 1; padding: 12px; text-align: center; border-radius: 10px; border: 1px solid var(--border); background: #fff; cursor: pointer; font-weight: 700; }
+  .tab.active { background: var(--red); color: #fff; border-color: var(--red); }
+  .summary { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+  .stat { flex: 1; min-width: 130px; background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 14px; text-align: center; }
+  .stat .num { font-size: 26px; font-weight: 800; color: var(--red); }
+  .stat .lbl { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .toolbar { display: flex; gap: 8px; margin-bottom: 12px; align-items: center; flex-wrap: wrap; }
+  .toolbar select { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; }
+  .toolbar .btn-sm { background: var(--green); color: #fff; border: none; border-radius: 8px; padding: 8px 14px; cursor: pointer; font-size: 14px; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 12px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); font-size: 14px; vertical-align: top; }
+  th { background: #faf3ea; font-size: 13px; }
+  .del { color: var(--warn); background: none; border: none; cursor: pointer; font-size: 13px; text-decoration: underline; }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; }
+  textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 15px; font-family: inherit; resize: vertical; }
+  .session-row { border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 12px; background: #faf6ef; }
+  .session-row .row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+  .session-row input { flex: 1; min-width: 100px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; }
+  .session-row .remove { color: var(--warn); background: none; border: none; cursor: pointer; font-size: 13px; }
+  .add-row { background: var(--green); color: #fff; border: none; border-radius: 8px; padding: 9px 14px; cursor: pointer; font-size: 14px; margin-bottom: 16px; }
+  .save-bar { display: flex; gap: 10px; margin-top: 8px; }
+  .save-bar .btn-save { flex: 1; background: var(--red); color: #fff; border: none; border-radius: 10px; padding: 13px; cursor: pointer; font-size: 16px; font-weight: 700; }
+  .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #2e2a26; color: #fff; padding: 12px 20px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  .empty { text-align: center; color: var(--muted); padding: 30px; }
+</style>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="js/firebase-config.js"></script>
+</head>
+<body>
+<div class="container" style="max-width: 900px;">
+  <div class="topbar">
+    <div>
+      <div style="font-weight:800;font-size:18px;color:var(--red-dark);">聖誕故事屋後台</div>
+      <div class="user" id="userEmail"></div>
+    </div>
+    <button class="logout" id="logoutBtn">登出</button>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" data-tab="list">報名名單</div>
+    <div class="tab" data-tab="settings">表單設定</div>
+  </div>
+
+  <div id="tab-list">
+    <div class="summary" id="summary"></div>
+    <div class="toolbar">
+      <select id="filterSession"></select>
+      <button class="btn-sm" id="refreshBtn">重新整理</button>
+      <button class="btn-sm" id="exportBtn">匯出 CSV</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>編號</th><th>幼兒姓名</th><th>就讀/欲就讀</th><th>場次</th>
+            <th>出席大人</th><th>家長人數</th><th>幼兒人數</th><th>報名時間</th><th></th>
+          </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="emptyMsg" style="display:none;">尚無報名資料。</div>
+  </div>
+
+  <div id="tab-settings" style="display:none;">
+    <div class="card">
+      <div class="field">
+        <label for="stTitle">活動標題</label>
+        <input type="text" id="stTitle">
+      </div>
+      <div class="field">
+        <label for="stDesc">活動說明（換行會保留）</label>
+        <textarea id="stDesc" rows="3"></textarea>
+      </div>
+      <div class="field">
+        <label>場次設定（名稱 / 時間 / 組數上限）</label>
+        <div id="sessionEditor"></div>
+        <button class="add-row" id="addSessionBtn">＋ 新增場次</button>
+      </div>
+      <div class="field">
+        <label for="stCampuses">就讀校區選項（一行一個）</label>
+        <textarea id="stCampuses" rows="5"></textarea>
+      </div>
+      <div class="field">
+        <label for="stCountOptions">人數選項（一行一個，可含「其他」）</label>
+        <textarea id="stCountOptions" rows="4"></textarea>
+      </div>
+      <div class="save-bar">
+        <button class="btn-save" id="saveSettingsBtn">儲存設定</button>
+      </div>
+      <div class="hint" style="margin-top:10px;">儲存時會同步更新各場次的名額上限（已報名組數不會被清除）。</div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="js/admin.js"></script>
+</body>
+</html>
